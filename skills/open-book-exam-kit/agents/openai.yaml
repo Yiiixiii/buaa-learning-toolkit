@@ -1,4 +1,4 @@
 interface:
   display_name: "开卷考试资料"
-  short_description: "按题干查找原词、论证与计算步骤，分题型验收开卷打印资料"
-  default_prompt: "请使用 $open-book-exam-kit 为指定课程制作或更新开卷考试资料，逐章核对课堂原句、问答依据、计算变式、索引页码和黑白效果。"
+  short_description: "按题型核查原词、论证与计算，统一分册版式，逐章修订已印资料"
+  default_prompt: "请使用 $open-book-exam-kit 为指定课程制作或更新开卷考试资料，逐章保留课件原文，用小标题和分点组织内容，补入课堂解释，核准题解、索引与全套版式。已打印时按原页码给出手写、课件定位与补页方案。"

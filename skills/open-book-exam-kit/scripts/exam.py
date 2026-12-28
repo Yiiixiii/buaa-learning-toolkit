@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 
 from PIL import Image
 from pypdf import PdfReader, PdfWriter, Transformation
@@ -17,6 +18,7 @@ from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.pagesizes import A4
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "assets/print.tex"
+SOURCE_CHECKS = ("slide_wording", "lecture_explanations")
 CHECKS = ("coverage", "exam_evidence", "fill_blanks", "written_answers",
           "calculations", "code_and_figures", "lookup", "print")
 
@@ -78,12 +80,18 @@ def audit(data, base):
         nonempty(reason)
         seen.add(unit)
     require(isinstance(data.get("global_index", False), bool), "global_index 应为布尔值")
+    nonempty(data.get("short_course", data["course"]))
     require(data["volumes"], "缺分册")
     for vol in data["volumes"]:
-        nonempty(vol["title"])
+        nonempty(vol["title"], vol.get("short_title", vol["title"]))
+        previous_level = 0
         require(vol["kind"] in ("理论", "实验") and vol["sections"], vol["title"])
         local = {sec["id"] for sec in vol["sections"]}
         for sec in vol["sections"]:
+            level = sec.get("level", 1)
+            require(type(level) is int and 1 <= level <= min(3, previous_level + 1),
+                    f"标题层级须从 1 开始，逐级深入至 3: {sec['id']}")
+            previous_level = level
             related = sec.get("related", [])
             require(isinstance(related, list) and all(isinstance(x, str) for x in related)
                     and len(set(related)) == len(related)
@@ -199,8 +207,11 @@ def block(b, sources, temp):
                 + dest.name + r"}\par}" + "\n" + prose(value["caption"]) + r"\par")
     nonempty(value)
     if kind == "keyword":
-        return r"\Needspace{4\baselineskip}\textbf{" + prose(value.rstrip("：")) + r"：}\par"
+        return r"\Needspace{4\baselineskip}\textbf{" + prose(value.rstrip("：:。")) + r"：}\par\nopagebreak"
     if kind == "text":
+        step = re.fullmatch(r"([1-9]\d*)[.．、]\s+(.+)", value)
+        if step:
+            return rf"\KitStep{{{step[1]}}}" + prose(step[2]) + r"\par"
         return prose(value) + r"\par"
     if kind == "math":
         return r"\[" + formula(value) + r"\]"
@@ -212,7 +223,7 @@ def block(b, sources, temp):
 
 def compile_pdf(temp, folder, data, code, title, lines):
     body = TEMPLATE.read_text(encoding="utf-8")
-    for tag, value in [("COURSE", data["course"] + " · " + data["edition"]), ("CODE", code),
+    for tag, value in [("COURSE", data.get("short_course", data["course"]) + " · " + data["edition"]), ("CODE", code),
                        ("VOLUME", title), ("BODY", "\n".join(lines))]:
         body = body.replace("@" + tag + "@", value if tag == "BODY" else esc(value))
     (temp / f"{code}.tex").write_text(body, encoding="utf-8")
@@ -243,12 +254,21 @@ def heading(title, ident="chapter"):
     return r"\section*{" + esc(title) + r"}\pdfbookmark[1]{" + esc(title) + "}{" + ident + "}"
 
 
+def contents_rows(rows):
+    """Use identical levels, indents and leaders in chapter and global contents."""
+    lines = [r"\begin{KitContents}"]
+    for i, (level, tag, name, page) in enumerate(rows):
+        lines.append(rf"\KitRow{{{level}}}{{{tag}}}{{{esc(name)}}}{{{page}}}")
+        if i + 1 < len(rows) and rows[i+1][0] > level:
+            lines.append(r"\nopagebreak")
+    return lines + [r"\end{KitContents}"]
+
+
 def front_matter(entries):
     lookup = {s["id"]: (tag, name) for tag, s, name in entries}
     lines = [heading("本章目录", "contents")]
-    for tag, sec, name in entries:
-        lines.append(r"\noindent " + tag + r"\quad " + esc(name)
-                     + r"\nobreak\dotfill\mbox{\pageref*{" + tag + r"}}\par")
+    lines += contents_rows([(sec.get("level", 1), tag, name, r"\pageref*{" + tag + "}")
+                            for tag, sec, name in entries])
     lines += [r"\clearpage\edef\resumePage{\arabic{page}}\setcounter{page}{1}",
               r"\renewcommand{\thepage}{索引\,\arabic{page}}", heading("题干索引", "clues")]
     number = 0
@@ -264,6 +284,18 @@ def front_matter(entries):
                          + "；".join(links) + r"\end{minipage}\par")
     lines += [r"\clearpage\renewcommand{\thepage}{\arabic{page}}\setcounter{page}{\resumePage}"]
     return lines
+
+
+def check_contents(text, rows):
+    """Read back the visible tag, heading and printed page in order."""
+    text = unicodedata.normalize("NFKC", text)
+    offset = 0
+    for tag, name, page in rows:
+        title = "".join(unicodedata.normalize("NFKC", name).split())
+        pattern = re.compile(re.escape(tag + title) + r"\.+" + str(page) + r"(?!\d)")
+        match = pattern.search(text, offset)
+        require(match, f"目录标题或页码不符: {tag}")
+        offset = match.end()
 
 
 def physical_map(path, code, pages):
@@ -282,62 +314,75 @@ def physical_map(path, code, pages):
     return first, body
 
 
+def volume_codes(data):
+    return [("T" if v["kind"] == "理论" else "L") + f"{n:02}"
+            for n, v in enumerate(data["volumes"], 1)]
+
+
 def volumes(data, sources, temp, folder):
     positions = {}
-    toc = [["分册", "章节与知识点", "打印页"]]
+    toc = []
     topics = []
     clues = [["题干可能出现的描述", "给定数据与所求目标", "识别方法与起始操作", "对应分册及打印页码"]]
-    for number, vol in enumerate(data["volumes"], 1):
-        code = ("T" if vol["kind"] == "理论" else "L") + f"{number:02}"
+    for number, (code, vol) in enumerate(zip(volume_codes(data), data["volumes"]), 1):
         title = vol["kind"] + " · " + vol["title"]
         lines = [heading(code + "  " + title)]
         entries = []
+        example_number = 0
         for i, sec in enumerate(vol["sections"], 1):
             tag = f"{code}.{i:03}"
-            task = "、".join(sec["example"]["tasks"]) + " " if "example" in sec else ""
+            task = ""
+            if "example" in sec:
+                example_number += 1
+                task = f"例 {number}.{example_number}（" + "、".join(sec["example"]["tasks"]) + "） "
             name = ("* " if "exam" in sec else "") + task + sec["title"]
-            lines.append(r"\Needspace{6\baselineskip}\subsection*{\textsf{" + tag + "} " + esc(name)
-                         + r"}\label{" + tag + r"}\pdfbookmark[2]{" + esc(name) + "}{" + tag + "}")
+            level = sec.get("level", 1)
+            lines.append(rf"\KitHeading{{{level}}}{{{tag}}}{{{esc(name)}}}"
+                         + rf"\label{{{tag}}}\pdfbookmark[{level+1}]{{{esc(name)}}}{{{tag}}}")
             ex = sec.get("example")
             if ex:
                 for label, field in [("题目", "question"), ("已知", "given"), ("求", "goal")]:
                     lines.append(r"\textbf{" + label + "：}" + prose(ex[field]) + r"\par")
+                lines.append(r"\Needspace{4\baselineskip}\textbf{解：}\par\nopagebreak")
             lines.extend(block(b, sources, temp) for b in sec["blocks"])
             if ex:
-                lines.append(r"\textbf{结论：}" + prose(ex["answer"]) + r"\par")
+                lines.append(r"\textbf{答：}" + prose(ex["answer"]) + r"\par")
             entries.append((tag, sec, name))
-        pages = compile_pdf(temp, folder, data, code, title, front_matter(entries) + lines)
+        header = vol["kind"] + " · " + vol.get("short_title", vol["title"])
+        pages = compile_pdf(temp, folder, data, code, header, front_matter(entries) + lines)
         first, body = physical_map(folder / f"{code}.pdf", code, pages)
         contents, index = "".join(pages[:first]), "".join(pages[first:body])
-        toc.append([code, title, "1"])
+        toc.append((0, code, title, "1"))
         expected_links = []
-        rows = re.split(re.escape(code) + r"\.\d{3,}", contents)[1:]
-        require(len(rows) == len(entries), f"{code} 目录条目数")
-        for (tag, sec, name), row in zip(entries, rows):
+        require(len(re.findall(re.escape(code) + r"\.\d{3,}", contents)) == len(entries),
+                f"{code} 目录条目数")
+        chapter_rows = []
+        for tag, sec, name in entries:
             hits = [i for i, page in enumerate(pages[body:], body+1) if tag in page]
             require(len(hits) == 1, f"定位失败: {tag}")
             physical = hits[0]
             page = physical - (body - first)
-            require(re.search(r"\.+" + str(page) + r"(?!\d)", row),
-                    f"缺目录定位 {tag}")
+            chapter_rows.append((tag, name, page))
             expected_links.extend([sec["id"], *sec.get("related", [])] * len(sec["clues"]))
             addr = f"{code} / {page}"
             positions[sec["id"]] = dict(volume=code, page=page, pdf_page=physical, anchor=tag, title=name)
-            toc.append([tag, name, str(page)])
+            toc.append((sec.get("level", 1), tag, name, str(page)))
             for term in dict.fromkeys([sec["title"], *sec["terms"]]):
                 topics.append([term, tag, addr])
             clues.extend([*row, f"{addr} ({tag})"] for row in sec["clues"])
+        check_contents(contents, chapter_rows)
         printed_refs = re.findall(r"（第(\d+)页）", index)
         require(printed_refs == [str(positions[key]["page"]) for key in expected_links],
                 f"{code} 核对索引页码和顺序")
     if not data.get("global_index"):
         return positions
     index = [heading("章节目录", "all"), r"分册代号 / 页脚页码。T 为理论，L 为实验。* 表示课堂考试提示。\par",
-             table(toc, [.15, .65, .13]), heading("知识点总索引", "terms"),
+             *contents_rows(toc), heading("知识点总索引", "terms"),
              table([["概念、方法、指标或例题", "位置", "分册 / 页"]] + sorted(topics), [.56, .17, .2]),
              heading("题干线索索引", "questions"), table(clues, [.22, .24, .27, .19])]
     index_pages = compile_pdf(temp, folder, data, "00", "总索引", index)
     printed = "".join(index_pages)
+    check_contents(printed, [row[1:] for row in toc])
     for pos in positions.values():
         require(pos["anchor"] in printed and f"{pos['volume']}/{pos['page']}" in printed, pos)
     return positions
@@ -426,6 +471,7 @@ def build(data, base, out):
     snapshot = proof(data, base, out, True)
     require(before == snapshot["sources"], "构建期间材料已变化，请重新核对")
     save(out/"review.json", {"snapshot": snapshot, "checks": dict.fromkeys(CHECKS, ""),
+         "source_review": {code: dict.fromkeys(SOURCE_CHECKS, "") for code in volume_codes(data)},
          "pages": {key: [""] * rec["pages"] for key, rec in snapshot["pdfs"].items()},
          "decision": "pending"})
     print("needs_review:", out/"review.json")
@@ -434,8 +480,8 @@ def build(data, base, out):
 def verify(data, base, out):
     record = read(out/"review.json")
     require(record["snapshot"] == proof(data, base, out), "材料、计划、定位或分册已变化")
-    expected = ({"00.pdf"} if data.get("global_index") else set()) | {("T" if v["kind"] == "理论" else "L")+f"{n:02}.pdf"
-                            for n, v in enumerate(data["volumes"], 1)}
+    codes = volume_codes(data)
+    expected = ({"00.pdf"} if data.get("global_index") else set()) | {code + ".pdf" for code in codes}
     expected.update("slides_" + k + ".pdf" for k in data.get("handouts", []))
     require(expected == set(record["snapshot"]["pdfs"]) == set(record["pages"]), "核对分册清单")
     for name, rec in record["snapshot"]["pdfs"].items():
@@ -446,6 +492,14 @@ def verify(data, base, out):
     require(isinstance(checks, dict), "缺少复核记录 checks")
     missing = [key for key in CHECKS if not isinstance(checks.get(key), str) or not checks[key].strip()]
     require(not missing, "缺少复核记录: " + ", ".join(missing))
+    reviews = record.get("source_review")
+    require(isinstance(reviews, dict) and set(reviews) == set(codes),
+            "逐册补齐 source_review: " + ", ".join(codes))
+    for code, review in reviews.items():
+        require(isinstance(review, dict), f"核对 source_review.{code}")
+        for key in SOURCE_CHECKS:
+            require(isinstance(review.get(key), str) and review[key].strip(),
+                    f"缺少复核记录: source_review.{code}.{key}")
     require(record["decision"] == "pass", "仍需复核")
     print("verified:", out/"print")
 

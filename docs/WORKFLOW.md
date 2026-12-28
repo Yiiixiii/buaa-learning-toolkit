@@ -1,6 +1,10 @@
 # 使用指南
 
-制作或续编纸质开卷资料：在根目录运行 `python -I -B start.py --exam`。按[开卷资料](../skills/open-book-exam-kit/SKILL.md)执行；[制作指南](../skills/open-book-exam-kit/references/printing.md)中的相对命令从该技能目录运行。每册按目录、题干索引、正文排列。执行 inventory、check、build，逐章检验填空原句、问答论证和计算变式，分别记录证据。核对灰度样张、索引和全部题解后执行 verify 与 publish。续编先用 changes 比较来源和章节。以下为回放和课堂笔记流程。
+制作或续编纸质开卷资料：在根目录运行 `python -I -B start.py --exam`。按[开卷资料](../skills/open-book-exam-kit/SKILL.md)执行；[制作指南](../skills/open-book-exam-kit/references/printing.md)中的相对命令从该技能目录运行。每册按目录、题干索引、正文排列。执行 inventory、check、build，逐册比对课件原文和课堂补充，分别记录证据，再检验填空原句、问答论证和计算变式。核对灰度样张、索引和全部题解后执行 verify 与 publish。续编先用 changes 比较来源和章节。
+
+已打印的分册按[逐章修订](../skills/open-book-exam-kit/references/printed-copy.md)核对实物页码，选择手写、课件旁注、局部补页或沿用。新编各册使用[共用模板](../skills/open-book-exam-kit/assets/print.tex)，核对双栏目录、标题、页眉页脚和分页。
+
+以下为回放和课堂笔记流程。
 
 先读[从课堂到 Obsidian 的核心流程](../skills/obsidian-course-vault/references/course-workflow.md)。下文按实际操作列出脚本和输入输出。整理并入库时，脚本准备好材料后，助手接着完成第 4—7 节。
 

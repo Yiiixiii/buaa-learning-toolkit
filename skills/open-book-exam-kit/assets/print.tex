@@ -1,17 +1,47 @@
 \documentclass[UTF8,fontset=fandol,a4paper,10pt]{ctexart}
 \usepackage[margin=15mm,headheight=15pt,headsep=5mm,footskip=8mm]{geometry}
-\usepackage{amsmath,amssymb,bm,booktabs,array,longtable,graphicx,fancyhdr,needspace}
+\usepackage{amsmath,amssymb,bm,booktabs,array,longtable,graphicx,fancyhdr,needspace,multicol}
 \usepackage[unicode,hidelinks,pageanchor=false]{hyperref}
 \pagestyle{fancy}\fancyhf{}
-\fancyhead[L]{\small @COURSE@}\fancyhead[R]{\small @VOLUME@}
-\fancyfoot[C]{\small\textsf{@CODE@ / \thepage}}
+\newcommand{\KitHeadFont}{\fontsize{9}{12}\selectfont}
+\newcommand{\KitLeft}{\KitHeadFont @COURSE@}
+\newcommand{\KitRight}{\KitHeadFont @VOLUME@}
+\fancyhead[L]{\KitLeft}\fancyhead[R]{\KitRight}
+\fancyfoot[C]{\KitHeadFont\textsf{@CODE@ / \thepage}}
+\renewcommand{\headrulewidth}{0.4pt}\renewcommand{\footrulewidth}{0pt}
 \setlength\parindent{0pt}\setlength\parskip{3pt}
 \setlength\tabcolsep{3pt}\renewcommand{\arraystretch}{1.2}
 \linespread{1.08}\raggedbottom
 \setlength\emergencystretch{2em}
-\ctexset{section={format=\raggedright\Large\bfseries,beforeskip=6pt,afterskip=4pt},
-subsection={format=\raggedright\large\bfseries,beforeskip=9pt,afterskip=3pt}}
+\clubpenalty=10000\widowpenalty=10000\displaywidowpenalty=10000
+\ctexset{section={format=\raggedright\fontsize{15}{19}\selectfont\bfseries,beforeskip=6pt,afterskip=4pt}}
+\newcommand{\KitStep}[1]{\par\Needspace{3\baselineskip}\noindent
+  \hangindent=1.8em\hangafter=1\makebox[1.8em][l]{\textbf{#1.}}\ignorespaces}
+\newcommand{\KitHeading}[3]{%
+  \par\Needspace{6\baselineskip}\addvspace{7pt}%
+  {\raggedright\interlinepenalty=10000
+   \ifcase#1\or\fontsize{13}{17}\or\fontsize{11.5}{15}\or\fontsize{10.5}{14}\fi
+   \selectfont\bfseries\textsf{#2}\enspace #3\par}\nopagebreak}
+\newenvironment{KitContents}{%
+  \setlength{\columnsep}{7mm}\setlength{\multicolsep}{3pt}%
+  \begin{multicols}{2}\raggedcolumns\setlength{\parskip}{0pt}%
+}{\end{multicols}}
+\newcommand{\KitRow}[4]{%
+  \par\noindent\begin{minipage}[t]{\linewidth}%
+  \ifcase#1\fontsize{11}{15}\selectfont\bfseries
+    \or\fontsize{10}{14}\selectfont\bfseries
+    \or\fontsize{9.5}{13}\selectfont\leftskip=1em
+    \or\fontsize{9}{12}\selectfont\leftskip=2em\fi
+  \hangindent=15mm\hangafter=1\parfillskip=0pt
+  \makebox[15mm][l]{\textsf{#2}}#3\nobreak
+  {\normalfont\fontsize{9}{12}\selectfont
+   \leaders\hbox to 4pt{\hss.\hss}\hfill\mbox{.\kern1.5pt.\kern1.5pt.\enspace #4}}\par
+  \end{minipage}\par}
 \begin{document}
+\setbox0=\hbox{\KitLeft\quad\KitRight}
+\ifdim\wd0>\headwidth
+  \PackageError{exam}{Header too wide}{Use short_course or short_title.}
+\fi
 \setlength\abovedisplayskip{5pt}\setlength\belowdisplayskip{5pt}
 @BODY@
 \end{document}

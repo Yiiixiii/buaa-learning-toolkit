@@ -100,6 +100,8 @@ def test_print_and_reflow(tmp_path):
     API["build"](data, base, initial)
     assert sorted(x.name for x in (initial/"print").glob("*.pdf")) == ["L02.pdf", "T01.pdf"]
     first = PdfReader(initial/"print/T01.pdf")
+    assert len(first.outline[-1]) == 2 and isinstance(first.outline[-1][1], list)
+    assert first.outline[-1][1][0].title.startswith("例 1.1（作业1）")
     assert first.page_labels == ["1", "索引1", "2"]
     assert [o.title for o in first.outline[:2]] == ["本章目录", "题干索引"]
     position = API["read"](initial/"positions.json")["example"]
@@ -123,8 +125,17 @@ def test_print_and_reflow(tmp_path):
     record["decision"] = "pass"
     record["checks"] = dict.fromkeys(record["checks"], "fixture")
     record["pages"] = {k: ["fixture"]*len(v) for k, v in record["pages"].items()}
-    API["save"](out/"review.json", record)
+    assert record["source_review"] == {code: {"slide_wording": "", "lecture_explanations": ""}
+                                       for code in ("T01", "L02")}
     dest = tmp_path/"ready"
+    for code in ("T01", "L02"):
+        for key in ("slide_wording", "lecture_explanations"):
+            API["save"](out/"review.json", record)
+            with pytest.raises(ValueError, match=f"source_review.{code}.{key}"):
+                API["publish"](data, base, out, dest)
+            assert not dest.exists()
+            record["source_review"][code][key] = "fixture"
+    API["save"](out/"review.json", record)
     API["publish"](data, base, out, dest)
     assert sorted(x.name for x in dest.iterdir()) == sorted(record["pages"])
     with pytest.raises(FileExistsError):
@@ -174,9 +185,9 @@ def test_related_scope(tmp_path):
 def test_long_sections(tmp_path):
     data, base = sample(tmp_path)
     sections = data["volumes"][0]["sections"]
-    sections.extend(dict(id=f"x{i}", title=f"方法比较与适用范围 {i}", refs=["notes:定义"],
+    sections.extend(dict(id=f"x{i}", level=i % 3 + 1, title=f"方法比较与适用范围 {i}", refs=["notes:定义"],
                          terms=["比较"], clues=[["已知若干观测值", "求差异", "比较测量条件"]],
-                         blocks=[{"text": "对比单位和样本量。"}]) for i in range(65))
+                         blocks=[{"text": "对比单位和样本量。"}]) for i in range(130))
     dest = tmp_path/"pack"
     dest.mkdir()
     sources, _ = API["audit"](data, base)
@@ -185,5 +196,38 @@ def test_long_sections(tmp_path):
     pdf = PdfReader(dest/"T01.pdf")
     first = positions["variance"]
     assert first["page"] >= 3 and first["pdf_page"] - first["page"] >= 2
+    assert positions["x129"]["page"] > first["page"]
     for pos in positions.values():
         assert pdf.page_labels[pos["pdf_page"]-1] == str(pos["page"])
+
+
+@pytest.mark.parametrize("levels", [(0, 1), (1, 3), (1, 4), (2, 1), (True, 1), (1, "2")])
+def test_heading_levels(tmp_path, levels):
+    data, base = sample(tmp_path)
+    for sec, level in zip(data["volumes"][0]["sections"], levels):
+        sec["level"] = level
+    with pytest.raises(ValueError, match="标题层级"):
+        API["audit"](data, base)
+
+
+def test_shared_contents_and_steps(tmp_path):
+    data, base = sample(tmp_path)
+    rows = API["contents_rows"]([(3, "T01.003", "字段与单位", "12")])
+    assert rows == [r"\begin{KitContents}", r"\KitRow{3}{T01.003}{字段与单位}{12}", r"\end{KitContents}"]
+    assert API["block"]({"text": "2. 代入。"}, {}, tmp_path).startswith(r"\KitStep{2}")
+    assert API["block"]({"text": "2.5 是均值。"}, {}, tmp_path).startswith("2.5")
+    assert API["block"]({"keyword": "判据。"}, {}, tmp_path).endswith(r"判据：}\par\nopagebreak")
+    for sec in data["volumes"][0]["sections"]:
+        sec.pop("level", None)
+    API["audit"](data, base)
+
+
+def test_contents_checks_title_order_and_page():
+    rows = [("T01.001", "总量", 3), ("T01.002", "比较", 11)]
+    raw = "T01.001总量...3T01.002比较....11"
+    API["check_contents"](raw, rows)
+    for altered in (raw.replace("总量", "均值"), raw.replace("...3", "...30"), raw[:-1]):
+        with pytest.raises(ValueError, match="目录标题或页码"):
+            API["check_contents"](altered, rows)
+    with pytest.raises(ValueError, match="目录标题或页码"):
+        API["check_contents"](raw, rows[::-1])
