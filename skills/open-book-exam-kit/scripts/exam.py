@@ -18,7 +18,7 @@ from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.pagesizes import A4
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "assets/print.tex"
-SOURCE_CHECKS = ("slide_wording", "lecture_explanations")
+SOURCE_CHECKS = ("slide_wording", "lecture_explanations", "topic_integration")
 CHECKS = ("coverage", "exam_evidence", "fill_blanks", "written_answers",
           "calculations", "code_and_figures", "lookup", "print")
 
@@ -203,8 +203,10 @@ def block(b, sources, temp):
         dest = temp / (src["id"] + ".png")
         with Image.open(path) as image:
             image.convert("L").save(dest)
-        return (r"{\centering\includegraphics[width=.92\linewidth,height=.46\textheight,keepaspectratio]{"
-                + dest.name + r"}\par}" + "\n" + prose(value["caption"]) + r"\par")
+        return (r"\par\noindent\begin{minipage}{\linewidth}" "\n"
+                r"{\centering\includegraphics[width=.92\linewidth,height=.46\textheight,keepaspectratio]{"
+                + dest.name + r"}\par}" + "\n" + prose(value["caption"])
+                + r"\par\end{minipage}\par")
     nonempty(value)
     if kind == "keyword":
         return r"\Needspace{4\baselineskip}\textbf{" + prose(value.rstrip("：:。")) + r"：}\par\nopagebreak"

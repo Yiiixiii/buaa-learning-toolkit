@@ -11,7 +11,7 @@ REPLAY = "skills/buaa-classroom-summarizer"
 VAULT = "skills/obsidian-course-vault"
 EXAM = "skills/open-book-exam-kit"
 ENTRIES = [f"{name}/SKILL.md" for name in (REPLAY, VAULT)]
-BUNDLE = "e466c7aa804b26f95a15fcec196b3441ef22608cb6959d64d6ffbfe8a1e2bd86"
+BUNDLE = "88c034bff62bfe4167cd14b6a1bb642adfd4cd6214465b7e09209f99c78751fd"
 
 
 def fingerprint(root):

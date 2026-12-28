@@ -125,11 +125,11 @@ def test_print_and_reflow(tmp_path):
     record["decision"] = "pass"
     record["checks"] = dict.fromkeys(record["checks"], "fixture")
     record["pages"] = {k: ["fixture"]*len(v) for k, v in record["pages"].items()}
-    assert record["source_review"] == {code: {"slide_wording": "", "lecture_explanations": ""}
-                                       for code in ("T01", "L02")}
+    fields = ("slide_wording", "lecture_explanations", "topic_integration")
+    assert record["source_review"] == {code: dict.fromkeys(fields, "") for code in ("T01", "L02")}
     dest = tmp_path/"ready"
     for code in ("T01", "L02"):
-        for key in ("slide_wording", "lecture_explanations"):
+        for key in fields:
             API["save"](out/"review.json", record)
             with pytest.raises(ValueError, match=f"source_review.{code}.{key}"):
                 API["publish"](data, base, out, dest)
@@ -231,3 +231,21 @@ def test_contents_checks_title_order_and_page():
             API["check_contents"](altered, rows)
     with pytest.raises(ValueError, match="目录标题或页码"):
         API["check_contents"](raw, rows[::-1])
+
+
+@pytest.mark.skipif(not all(shutil.which(k) for k in ("xelatex", "pdftotext")), reason="print toolchain")
+def test_figure_and_reading_cue_stay_on_one_page(tmp_path):
+    from PIL import Image
+
+    source = tmp_path/"curve.png"
+    Image.new("L", (600, 360), color=200).save(source)
+    figure = API["block"]({"image": {"id": "curve", "caption": "Curve A: peak at 12."}},
+                          {"curve": ({"id": "curve"}, source)}, tmp_path)
+    dest = tmp_path/"print"
+    dest.mkdir()
+    data = {"course": "Data", "edition": "1"}
+    pages = API["compile_pdf"](tmp_path, dest, data, "T01", "Signals",
+                               [r"Start\par\vspace{.77\textheight}", figure])
+    pdf = PdfReader(dest/"T01.pdf")
+    assert len(pages) == 2 and "CurveA:" in pages[1]
+    assert len(pdf.pages[1].images) == 1
