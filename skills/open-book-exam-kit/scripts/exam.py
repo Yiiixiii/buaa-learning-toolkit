@@ -17,7 +17,8 @@ from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.pagesizes import A4
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "assets/print.tex"
-CHECKS = ("coverage", "exam_evidence", "calculations", "code_and_figures", "lookup", "print")
+CHECKS = ("coverage", "exam_evidence", "fill_blanks", "written_answers",
+          "calculations", "code_and_figures", "lookup", "print")
 
 
 def require(condition, message):
@@ -441,7 +442,10 @@ def verify(data, base, out):
         notes = record["pages"][name]
         require(isinstance(notes, list) and len(notes) == rec["pages"], name)
         nonempty(*notes)
-    nonempty(*(record["checks"][k] for k in CHECKS))
+    checks = record.get("checks")
+    require(isinstance(checks, dict), "缺少复核记录 checks")
+    missing = [key for key in CHECKS if not isinstance(checks.get(key), str) or not checks[key].strip()]
+    require(not missing, "缺少复核记录: " + ", ".join(missing))
     require(record["decision"] == "pass", "仍需复核")
     print("verified:", out/"print")
 

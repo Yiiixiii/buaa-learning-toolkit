@@ -143,6 +143,25 @@ def test_print_and_reflow(tmp_path):
         API["verify"](data, base, out)
 
 
+@pytest.mark.parametrize("key", ["fill_blanks", "written_answers", "calculations"])
+@pytest.mark.parametrize("value", [None, "  ", False])
+def test_each_question_type_needs_review(tmp_path, monkeypatch, key, value):
+    data = {"volumes": [{"kind": "理论"}]}
+    snapshot = {"pdfs": {"T01.pdf": {"pages": 1}}}
+    monkeypatch.setitem(API["verify"].__globals__, "proof", lambda *_: snapshot)
+    checks = dict.fromkeys(API["CHECKS"], "fixture")
+    assert key in checks
+    if value is None:
+        del checks[key]
+    else:
+        checks[key] = value
+    record = {"snapshot": snapshot, "pages": {"T01.pdf": ["fixture"]},
+              "checks": checks, "decision": "pass"}
+    API["save"](tmp_path/"review.json", record)
+    with pytest.raises(ValueError, match=key):
+        API["verify"](data, tmp_path, tmp_path)
+
+
 def test_related_scope(tmp_path):
     data, base = sample(tmp_path)
     for invalid in (["code"], ["missing"], ["variance"], ["example", "example"]):
