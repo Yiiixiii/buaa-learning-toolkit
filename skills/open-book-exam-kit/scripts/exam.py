@@ -84,14 +84,30 @@ def audit(data, base):
     require(data["volumes"], "缺分册")
     for vol in data["volumes"]:
         nonempty(vol["title"], vol.get("short_title", vol["title"]))
+        if "source_note" in vol:
+            nonempty(vol["source_note"])
+            prose(vol["source_note"])
         previous_level = 0
+        numbers = set()
         require(vol["kind"] in ("理论", "实验") and vol["sections"], vol["title"])
         local = {sec["id"] for sec in vol["sections"]}
         for sec in vol["sections"]:
             level = sec.get("level", 1)
             require(type(level) is int and 1 <= level <= min(3, previous_level + 1),
                     f"标题层级须从 1 开始，逐级深入至 3: {sec['id']}")
-            previous_level = level
+            if "example" in sec:
+                require(previous_level, f"例题前须有对应的通用讲解: {sec['id']}")
+            else:
+                previous_level = level
+            num = sec.get("number")
+            if num is not None:
+                require(isinstance(num, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", num)
+                        and num not in numbers, f"小节编号重复或格式错误: {sec['id']}")
+                numbers.add(num)
+            if "loc" in sec:
+                nonempty(sec["loc"])
+            if "index_role" in sec:
+                nonempty(sec["index_role"])
             related = sec.get("related", [])
             require(isinstance(related, list) and all(isinstance(x, str) for x in related)
                     and len(set(related)) == len(related)
@@ -127,7 +143,10 @@ def audit(data, base):
                 require(e["quote"] in path.read_text(encoding="utf-8-sig"), f"转写缺原话: {key}")
             if "example" in sec:
                 ex = sec["example"]
-                nonempty(ex["question"], ex["given"], ex["goal"], ex["answer"])
+                nonempty(ex["question"], ex["answer"])
+                require(ex.get("kind", "计算") in ("计算", "文字"), key)
+                if ex.get("kind", "计算") == "计算":
+                    nonempty(ex["given"], ex["goal"])
                 require(ex["tasks"], key)
                 solved.extend(ex["tasks"])
     require(not seen & used and seen | used == units,
@@ -174,13 +193,13 @@ def prose(s):
     parts = s.split("$")
     require(len(parts) % 2, "行内公式需要成对 $")
     return "".join("$" + formula(x) + "$" if i % 2 else (esc(x) if x.strip() else x)
-                   for i, x in enumerate(parts))
+                   for i, x in enumerate(parts)).replace("→", r"\ensuremath{\rightarrow}")
 
 
 def table(rows, widths):
     require(len(rows) >= 2 and len(widths) >= 2, "表格需要标题和数据")
     spec = "".join(r">{\raggedright\arraybackslash}p{" + str(w) + r"\linewidth}" for w in widths)
-    lines = [r"{\small\begin{longtable}{" + spec + "}", r"\toprule"]
+    lines = [r"{\fontsize{8.6}{12.3}\selectfont\renewcommand{\arraystretch}{1.12}\begin{longtable}{" + spec + "}", r"\toprule"]
     for i, row in enumerate(rows):
         require(len(row) == len(widths), "表格列数不一致")
         nonempty(*row)
@@ -218,7 +237,7 @@ def block(b, sources, temp):
     if kind == "math":
         return r"\[" + formula(value) + r"\]"
     if kind == "code":
-        return "\n".join(r"{\small\ttfamily " + esc(line.expandtabs(4)).replace(" ", r"\ ") + r"\par}"
+        return "\n".join(r"{\ttfamily\fontsize{9}{12.75}\selectfont " + esc(line.expandtabs(4)).replace(" ", r"\ ") + r"\par}"
                          for line in value.splitlines() if line.strip())
     raise ValueError(kind)
 
@@ -266,24 +285,36 @@ def contents_rows(rows):
     return lines + [r"\end{KitContents}"]
 
 
-def front_matter(entries):
-    lookup = {s["id"]: (tag, name) for tag, s, name in entries}
-    lines = [heading("本章目录", "contents")]
-    lines += contents_rows([(sec.get("level", 1), tag, name, r"\pageref*{" + tag + "}")
-                            for tag, sec, name in entries])
+def front_matter(entries, title):
+    lookup = {sec["id"]: (tag, sec, name) for tag, sec, name in entries}
+    lines = [heading("本章目录", "contents"),
+             r"{\fontsize{11}{15}\selectfont\KitTitleFont " + esc(title) + r"\par}"]
+    lines += contents_rows([(sec.get("level", 1), sec.get("number", tag), name,
+                             r"\pageref*{" + tag + "}") for tag, sec, name in entries if "example" not in sec])
     lines += [r"\clearpage\edef\resumePage{\arabic{page}}\setcounter{page}{1}",
-              r"\renewcommand{\thepage}{索引\,\arabic{page}}", heading("题干索引", "clues")]
-    number = 0
-    for tag, sec, name in entries:
-        targets = [sec["id"], *sec.get("related", [])]
+              r"\renewcommand{\thepage}{索引\,\arabic{page}}",
+              r"{\fontsize{15}{18}\selectfont\KitTitleFont 题干索引\par}"
+              r"\pdfbookmark[1]{题干索引}{clues}"]
+    for i, (tag, sec, name) in enumerate(entries):
+        if "example" not in sec and sec.get("level", 1) == 1:
+            if i:
+                lines.append(r"\end{KitClues}")
+            lines.append(r"\begin{KitClues}{" + sec.get("number", tag) + r"\quad " + esc(name) + "}")
+        links = []
+        for key in [sec["id"], *sec.get("related", [])]:
+            target, other, title = lookup[key]
+            role = other.get("index_role", "原理")
+            if "example" in other:
+                role = title.removeprefix("* ").split("（", 1)[0]
+            links.append(r"\KitLocation{" + esc(role) + "}{" + target + "}{"
+                         + other.get("number", target) + "}")
         for clue, given, start in sec["clues"]:
-            number += 1
-            links = [esc(lookup[key][1]) + r"\mbox{（第\pageref*{" + lookup[key][0] + r"}页）}"
-                     for key in targets]
-            lines.append(r"\noindent\begin{minipage}{\linewidth}\fontsize{9}{12}\selectfont"
-                         + r"\textbf{（%02d）" % number + prose(clue) + "；" + prose(given)
-                         + "：}" + prose(start) + r"\par\fontsize{8.5}{11}\selectfont "
-                         + "；".join(links) + r"\end{minipage}\par")
+            direction = prose(given)
+            if not lines[-1].startswith(r"\begin{KitClues}"):
+                lines.append(r"\addlinespace[1.9pt]")
+            lines.append(prose(clue) + " & " + direction + " & " + prose(start)
+                         + " & " + r"\newline ".join(links) + r"\\")
+    lines.append(r"\end{KitClues}")
     lines += [r"\clearpage\renewcommand{\thepage}{\arabic{page}}\setcounter{page}{\resumePage}"]
     return lines
 
@@ -292,9 +323,10 @@ def check_contents(text, rows):
     """Read back the visible tag, heading and printed page in order."""
     text = unicodedata.normalize("NFKC", text)
     offset = 0
-    for tag, name, page in rows:
+    for i, (tag, name, page) in enumerate(rows):
         title = "".join(unicodedata.normalize("NFKC", name).split())
-        pattern = re.compile(re.escape(tag + title) + r"\.+" + str(page) + r"(?!\d)")
+        following = re.escape(rows[i + 1][0]) + "|" if i + 1 < len(rows) else ""
+        pattern = re.compile(re.escape(tag + title) + r"\.+" + str(page) + rf"(?={following}\D|$)")
         match = pattern.search(text, offset)
         require(match, f"目录标题或页码不符: {tag}")
         offset = match.end()
@@ -329,56 +361,85 @@ def volumes(data, sources, temp, folder):
     for number, (code, vol) in enumerate(zip(volume_codes(data), data["volumes"]), 1):
         title = vol["kind"] + " · " + vol["title"]
         lines = [heading(code + "  " + title)]
+        if vol.get("source_note"):
+            lines.append(prose(vol["source_note"]) + r"\par")
         entries = []
         example_number = 0
         for i, sec in enumerate(vol["sections"], 1):
             tag = f"{code}.{i:03}"
-            task = ""
-            if "example" in sec:
-                example_number += 1
-                task = f"例 {number}.{example_number}（" + "、".join(sec["example"]["tasks"]) + "） "
-            name = ("* " if "exam" in sec else "") + task + sec["title"]
-            level = sec.get("level", 1)
-            lines.append(rf"\KitHeading{{{level}}}{{{tag}}}{{{esc(name)}}}"
-                         + rf"\label{{{tag}}}\pdfbookmark[{level+1}]{{{esc(name)}}}{{{tag}}}")
+            star = "* " if "exam" in sec else ""
+            locator = (r"\hfil\penalty0\hbox{}\nobreak\hfill\mbox{\normalfont\fontsize{8.2}{11}\selectfont "
+                       + esc(sec["loc"]) + "}") if sec.get("loc") else ""
             ex = sec.get("example")
             if ex:
-                for label, field in [("题目", "question"), ("已知", "given"), ("求", "goal")]:
-                    lines.append(r"\textbf{" + label + "：}" + prose(ex[field]) + r"\par")
-                lines.append(r"\Needspace{4\baselineskip}\textbf{解：}\par\nopagebreak")
+                example_number += 1
+                label = f"{star}例{example_number}"
+                source = "（" + "、".join(ex["tasks"]) + "）"
+                name = label + source + sec["title"]
+                sec = dict(sec, number=number_label, example_label=label)
+                lines.append(r"\par\Needspace{4\baselineskip}\addvspace{3pt}"
+                             + rf"\leavevmode\label{{{tag}}}\textbf{{{label}：}}" + prose(ex["question"])
+                             + r"{\fontsize{8.2}{11}\selectfont " + esc(source) + "}"
+                             + locator + r"\par\nopagebreak")
+                if ex.get("kind", "计算") == "计算":
+                    lines.append(r"\textbf{解析：}" + prose(ex["given"]) + r"\quad "
+                                 + prose(ex["goal"]) + r"\par\nopagebreak")
+                else:
+                    lines.append(r"\textbf{解析：}\nopagebreak")
+            else:
+                name = star + sec["title"]
+                level = sec.get("level", 1)
+                number_label = sec.get("number", tag)
+                lines.append(rf"\KitHeading{{{level}}}{{{number_label}}}{{{esc(name)}{locator}}}"
+                             + rf"\label{{{tag}}}\pdfbookmark[{level+1}]{{{esc(name)}}}{{{tag}}}")
             lines.extend(block(b, sources, temp) for b in sec["blocks"])
             if ex:
-                lines.append(r"\textbf{答：}" + prose(ex["answer"]) + r"\par")
+                lines.append(r"\nopagebreak\textbf{答：}" + prose(ex["answer"]) + r"\par")
+            lines.append(r"\label{" + tag + ".end}")
             entries.append((tag, sec, name))
         header = vol["kind"] + " · " + vol.get("short_title", vol["title"])
-        pages = compile_pdf(temp, folder, data, code, header, front_matter(entries) + lines)
+        pages = compile_pdf(temp, folder, data, code, header, front_matter(entries, vol['title']) + lines)
         first, body = physical_map(folder / f"{code}.pdf", code, pages)
         contents, index = "".join(pages[:first]), "".join(pages[first:body])
         toc.append((0, code, title, "1"))
         expected_links = []
-        require(len(re.findall(re.escape(code) + r"\.\d{3,}", contents)) == len(entries),
-                f"{code} 目录条目数")
+        aux = (temp / f"{code}.aux").read_text(encoding="utf-8")
+        labels = dict(re.findall(r"\\newlabel\{([TL]\d+\.\d+(?:\.end)?)\}\{\{[^}]*\}\{(\d+)\}", aux))
         chapter_rows = []
         for tag, sec, name in entries:
-            hits = [i for i, page in enumerate(pages[body:], body+1) if tag in page]
-            require(len(hits) == 1, f"定位失败: {tag}")
-            physical = hits[0]
-            page = physical - (body - first)
-            chapter_rows.append((tag, name, page))
+            number_label = sec.get("number", tag)
+            caption = sec["example_label"] + "：" if "example" in sec else number_label + name
+            key = "".join(caption.split())
+            page = int(labels[tag])
+            physical = page + (body - first)
+            require(key in pages[physical - 1], f"定位失败: {tag}")
+            end = int(labels[tag + ".end"])
+            require(page <= end <= len(pages) - (body - first), f"结束页异常: {tag}")
+            if "example" not in sec:
+                chapter_rows.append((number_label, name, page))
             expected_links.extend([sec["id"], *sec.get("related", [])] * len(sec["clues"]))
             addr = f"{code} / {page}"
-            positions[sec["id"]] = dict(volume=code, page=page, pdf_page=physical, anchor=tag, title=name)
-            toc.append((sec.get("level", 1), tag, name, str(page)))
+            positions[sec["id"]] = dict(volume=code, page=page, pdf_page=physical, anchor=tag,
+                                        title=name, end_page=end, number=number_label)
+            if "example" not in sec:
+                toc.append((sec.get("level", 1), tag, name, str(page)))
             for term in dict.fromkeys([sec["title"], *sec["terms"]]):
                 topics.append([term, tag, addr])
             clues.extend([*row, f"{addr} ({tag})"] for row in sec["clues"])
         check_contents(contents, chapter_rows)
-        printed_refs = re.findall(r"（第(\d+)页）", index)
-        require(printed_refs == [str(positions[key]["page"]) for key in expected_links],
-                f"{code} 核对索引页码和顺序")
+        offset = 0
+        for key in expected_links:
+            pos = positions[key]
+            span = str(pos["page"])
+            if pos["end_page"] > pos["page"]:
+                span += "–" + str(pos["end_page"])
+            token = "p" + span + pos["number"]
+            found = re.compile(re.escape(token) + r"(?![\d.])").search(index, offset)
+            require(found, f"{code} 核对索引页码和顺序: {token}")
+            offset = found.end()
     if not data.get("global_index"):
         return positions
-    index = [heading("章节目录", "all"), r"分册代号 / 页脚页码。T 为理论，L 为实验。* 表示课堂考试提示。\par",
+    index = [heading("章节目录", "all"),
              *contents_rows(toc), heading("知识点总索引", "terms"),
              table([["概念、方法、指标或例题", "位置", "分册 / 页"]] + sorted(topics), [.56, .17, .2]),
              heading("题干线索索引", "questions"), table(clues, [.22, .24, .27, .19])]

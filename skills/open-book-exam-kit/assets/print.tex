@@ -1,27 +1,38 @@
 \documentclass[UTF8,fontset=fandol,a4paper,10pt]{ctexart}
-\usepackage[margin=15mm,headheight=15pt,headsep=5mm,footskip=8mm]{geometry}
+\usepackage[margin=12mm,headheight=12pt,headsep=5mm,footskip=8mm]{geometry}
 \usepackage{amsmath,amssymb,bm,booktabs,array,longtable,graphicx,fancyhdr,needspace,multicol}
 \usepackage[unicode,hidelinks,pageanchor=false]{hyperref}
+\setmainfont{TeX Gyre Termes}
+\IfFontExistsTF{SimHei}{%
+  \IfFontExistsTF{SimSun}{\setCJKmainfont{SimSun}[BoldFont=SimHei]}{}%
+  \newCJKfontfamily\KitHei{SimHei}[BoldFont=SimHei]
+}{%
+  \newCJKfontfamily\KitHei{FandolHei-Regular.otf}[BoldFont=FandolHei-Regular.otf]
+}
+\newcommand{\KitTitleFont}{\rmfamily\bfseries\KitHei}
 \pagestyle{fancy}\fancyhf{}
 \newcommand{\KitHeadFont}{\fontsize{9}{12}\selectfont}
 \newcommand{\KitLeft}{\KitHeadFont @COURSE@}
 \newcommand{\KitRight}{\KitHeadFont @VOLUME@}
 \fancyhead[L]{\KitLeft}\fancyhead[R]{\KitRight}
-\fancyfoot[C]{\KitHeadFont\textsf{@CODE@ / \thepage}}
-\renewcommand{\headrulewidth}{0.4pt}\renewcommand{\footrulewidth}{0pt}
-\setlength\parindent{0pt}\setlength\parskip{3pt}
-\setlength\tabcolsep{3pt}\renewcommand{\arraystretch}{1.2}
-\linespread{1.08}\raggedbottom
+\fancyfoot[C]{\KitHeadFont{}@CODE@ / \thepage}
+\renewcommand{\headrulewidth}{0.3pt}\renewcommand{\footrulewidth}{0pt}
+\setlength\parindent{0pt}\setlength\parskip{1.5pt}
+\setlength\tabcolsep{3pt}\renewcommand{\arraystretch}{1.05}
+\setlength{\LTpre}{3pt}\setlength{\LTpost}{3pt}
+\linespread{1.0}\raggedbottom
 \setlength\emergencystretch{2em}
 \clubpenalty=10000\widowpenalty=10000\displaywidowpenalty=10000
-\ctexset{section={format=\raggedright\fontsize{15}{19}\selectfont\sffamily\bfseries,beforeskip=6pt,afterskip=4pt}}
-\newcommand{\KitStep}[1]{\par\Needspace{3\baselineskip}\noindent
+\ctexset{section={format=\raggedright\fontsize{15}{18}\selectfont\KitTitleFont,beforeskip=6pt,afterskip=3pt}}
+\newcommand{\KitStep}[1]{\par\Needspace{2\baselineskip}\noindent
   \hangindent=1.8em\hangafter=1\makebox[1.8em][l]{\textbf{#1.}}\ignorespaces}
 \newcommand{\KitHeading}[3]{%
-  \par\Needspace{6\baselineskip}\addvspace{7pt}%
+  \par\Needspace{3.8\baselineskip}%
+  \addvspace{\ifcase#1\or6pt\or5pt\or4pt\fi}%
   {\raggedright\interlinepenalty=10000
-   \ifcase#1\or\fontsize{13}{17}\or\fontsize{11.5}{15}\or\fontsize{10.5}{14}\fi
-   \selectfont\sffamily\bfseries #2\enspace #3\par}\nopagebreak}
+   \ifcase#1\or\fontsize{11}{14}\or\fontsize{10}{13}\or\fontsize{9}{12.75}\fi
+   \selectfont\KitTitleFont #2\enspace #3\par}\nopagebreak
+  \vspace{\ifcase#1\or3pt\or2pt\or2pt\fi}\nopagebreak}
 \newenvironment{KitContents}{%
   \setlength{\columnsep}{7mm}\setlength{\multicolsep}{3pt}%
   \begin{multicols}{2}\raggedcolumns\setlength{\parskip}{0pt}%
@@ -29,19 +40,37 @@
 \newcommand{\KitRow}[4]{%
   \par\noindent\begin{minipage}[t]{\linewidth}%
   \ifcase#1\fontsize{11}{15}\selectfont\bfseries
-    \or\fontsize{10}{14}\selectfont\bfseries
-    \or\fontsize{9.5}{13}\selectfont\leftskip=1em
-    \or\fontsize{9}{12}\selectfont\leftskip=2em\fi
+    \or\fontsize{9.3}{12.75}\selectfont\bfseries
+    \or\fontsize{8.8}{12.75}\selectfont\leftskip=1em
+    \or\fontsize{8.8}{12.75}\selectfont\leftskip=2em\fi
   \hangindent=15mm\hangafter=1\parfillskip=0pt
-  \makebox[15mm][l]{\textsf{#2}}#3\nobreak
+  \makebox[15mm][l]{#2}#3\nobreak
   {\normalfont\fontsize{9}{12}\selectfont
    \leaders\hbox to 4pt{\hss.\hss}\hfill\mbox{.\kern1.5pt.\kern1.5pt.\enspace #4}}\par
   \end{minipage}\par}
+% Index rows keep the prompt, first step and all destinations together.
+\newenvironment{KitClues}[1]{%
+  \par\Needspace{6\baselineskip}\addvspace{5pt}%
+  {\raggedright\fontsize{10}{13}\selectfont\KitTitleFont #1\par}\nopagebreak
+  \fontsize{8.6}{12.3}\selectfont\renewcommand{\arraystretch}{1.0}%
+  \setlength{\LTpre}{2pt}\setlength{\LTpost}{1pt}\setlength{\tabcolsep}{5pt}%
+  \begin{longtable}{@{}>{\raggedright\arraybackslash}p{.275\linewidth}
+    >{\raggedright\arraybackslash}p{.167\linewidth}
+    >{\raggedright\arraybackslash}p{.299\linewidth}
+    >{\raggedright\arraybackslash}p{\dimexpr.259\linewidth-6\tabcolsep\relax}@{}}
+  \toprule \textbf{题干中的描述} & \textbf{给定与所求} & \textbf{识别方法与起始操作} & \textbf{本章位置与页码}\\
+  \midrule\endhead
+}{\bottomrule\end{longtable}}
+\newcommand{\KitLocation}[3]{%
+  #1~\textbf{p\pageref*{#2}%
+  \ifnum\getpagerefnumber{#2}=\getpagerefnumber{#2.end}\relax
+  \else–\pageref*{#2.end}\fi}\enspace\mbox{#3}}
 \begin{document}
 \setbox0=\hbox{\KitLeft\quad\KitRight}
 \ifdim\wd0>\headwidth
   \PackageError{exam}{Header too wide}{Use short_course or short_title.}
 \fi
-\setlength\abovedisplayskip{5pt}\setlength\belowdisplayskip{5pt}
+\setlength\abovedisplayskip{4pt plus 1pt minus 1pt}\setlength\belowdisplayskip{4pt plus 1pt minus 1pt}
+\fontsize{9}{12.75}\selectfont
 @BODY@
 \end{document}

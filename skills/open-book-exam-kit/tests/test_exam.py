@@ -96,15 +96,19 @@ def test_latex():
 @pytest.mark.skipif(not (shutil.which("xelatex") and shutil.which("pdftoppm") and shutil.which("pdftotext")), reason="print toolchain")
 def test_print_and_reflow(tmp_path):
     data, base = sample(tmp_path)
+    data["volumes"][0]["sections"][0]["loc"] = "PPT p4 · 19–21"
     initial = tmp_path/"v1"
     API["build"](data, base, initial)
     assert sorted(x.name for x in (initial/"print").glob("*.pdf")) == ["L02.pdf", "T01.pdf"]
     first = PdfReader(initial/"print/T01.pdf")
-    assert len(first.outline[-1]) == 2 and isinstance(first.outline[-1][1], list)
-    assert first.outline[-1][1][0].title.startswith("例 1.1（作业1）")
+    assert len(first.outline[-1]) == 1
+    assert "例1" not in "".join(first.pages[0].extract_text().split())
+    assert "例1：" in "".join(first.pages[2].extract_text().split())
     assert first.page_labels == ["1", "索引1", "2"]
     assert [o.title for o in first.outline[:2]] == ["本章目录", "题干索引"]
+    assert ["PPT" in pg.extract_text() for pg in first.pages] == [False, False, True]
     position = API["read"](initial/"positions.json")["example"]
+    assert position["number"] == "1.1" and position["end_page"] == 2
     assert position["page"] == 2 and position["pdf_page"] == 3
     task = API["read"](initial/"coverage.json")["tasks"]["作业1"]
     assert task["solution"] == position and task["related"][0]["anchor"] == "T01.001"
@@ -112,13 +116,16 @@ def test_print_and_reflow(tmp_path):
         API["verify"](data, base, initial)
     with pytest.raises(FileExistsError):
         API["build"](data, base, initial)
-    data["volumes"][0]["sections"][0]["blocks"] += [{"text": "追加来源说明。"}]*44
+    data["volumes"][0]["sections"][0]["blocks"] += [{"text": "追加来源说明。"}]*75
     data["global_index"] = True
     assert API["changes"](data, base, initial)["review_sections"] == ["variance"]
     out = tmp_path/"v2"
     API["build"](data, base, out)
     page = API["read"](out/"positions.json")["example"]["page"]
     assert page > 2
+    end = API["read"](out/"positions.json")["variance"]["end_page"]
+    assert end > 2
+    assert f"p2–{end}" in "".join(PdfReader(out/"print/T01.pdf").pages[1].extract_text().split())
     toc = "".join("".join(p.extract_text().split()) for p in PdfReader(out/"print/00.pdf").pages)
     assert f"T01/{page}(T01.002)" in toc
     record = API["read"](out/"review.json")
@@ -249,3 +256,69 @@ def test_figure_and_reading_cue_stay_on_one_page(tmp_path):
     pdf = PdfReader(dest/"T01.pdf")
     assert len(pages) == 2 and "CurveA:" in pages[1]
     assert len(pdf.pages[1].images) == 1
+
+
+def test_grouped_clue_locations(tmp_path):
+    data, base = sample(tmp_path)
+    a, b = data["volumes"][0]["sections"]
+    a.update(loc="PPT p4 · 19–21", index_role="定义")
+    lines = API["front_matter"]([("T01.001", a, "* 样本方差"),
+                                 ("T01.002", dict(b, number=a["number"]), "例1（作业1）三次测量的样本方差")], "测量")
+    tex = "\n".join(lines)
+    assert tex.count(r"\begin{KitClues}") == 1 and a["loc"] not in tex
+    assert r"\KitLocation{定义}{T01.001}{1.1}" in tex
+    assert r"\KitLocation{例1}{T01.002}{1.1}" in tex
+    assert r"\ensuremath{\rightarrow}" in tex
+    b["number"] = a["number"]
+    with pytest.raises(ValueError, match="小节编号"):
+        API["audit"](data, base)
+
+
+def test_text_example(tmp_path, monkeypatch):
+    data, base = sample(tmp_path)
+    ex = data["volumes"][0]["sections"][1]["example"]
+    ex.pop("goal")
+    ex.pop("given")
+    with pytest.raises(KeyError):
+        API["audit"](data, base)
+    ex.update(kind="文字", question="为什么自由度少一？", answer="离差之和等于零。")
+    sources, _ = API["audit"](data, base)
+    lines = []
+
+    def capture(*args):
+        lines.extend(args[-1])
+        raise StopIteration
+
+    monkeypatch.setitem(API["volumes"].__globals__, "compile_pdf", capture)
+    with pytest.raises(StopIteration):
+        API["volumes"](data, sources, tmp_path, tmp_path)
+    i = next(i for i, line in enumerate(lines) if ex["question"] in line)
+    assert r"\leavevmode\label{T01.002}\textbf{例1：}" + ex["question"] in lines[i]
+    assert lines[i + 1] == r"\textbf{解析：}\nopagebreak"
+    assert sum(line.startswith(r"\KitHeading") for line in lines) == 1
+    assert sum(line.startswith(r"\KitRow") for line in lines) == 1
+    assert r"\addlinespace[1.9pt]" in lines
+    assert any(r"\KitLocation{例1}{T01.002}{1.1}" in line for line in lines)
+
+
+def test_numeric_contents_page_boundary():
+    rows = [("1.1", "总量", 3), ("1.2", "比较", 11)]
+    API["check_contents"]("1.1总量...31.2比较....11", rows)
+    with pytest.raises(ValueError, match="目录标题或页码"):
+        API["check_contents"]("1.1总量...301.2比较....11", rows)
+
+
+def test_example_needs_explanation(tmp_path):
+    data, base = sample(tmp_path)
+    sections = data["volumes"][0]["sections"]
+    sections.reverse()
+    sections[0]["level"] = 1
+    with pytest.raises(ValueError, match="通用讲解"):
+        API["audit"](data, base)
+
+
+def test_print_scale():
+    template = (Path(__file__).resolve().parents[1] / "assets/print.tex").read_text(encoding="utf8")
+    assert r"\fontsize{9}{12.75}\selectfont" in template
+    assert r"\fontsize{8.6}{12.3}\selectfont" in template
+    assert r"\fontsize{11}{14}\or\fontsize{10}{13}\or\fontsize{9}{12.75}" in template
