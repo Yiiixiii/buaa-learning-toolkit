@@ -14,14 +14,14 @@
 \linespread{1.08}\raggedbottom
 \setlength\emergencystretch{2em}
 \clubpenalty=10000\widowpenalty=10000\displaywidowpenalty=10000
-\ctexset{section={format=\raggedright\fontsize{15}{19}\selectfont\bfseries,beforeskip=6pt,afterskip=4pt}}
+\ctexset{section={format=\raggedright\fontsize{15}{19}\selectfont\sffamily\bfseries,beforeskip=6pt,afterskip=4pt}}
 \newcommand{\KitStep}[1]{\par\Needspace{3\baselineskip}\noindent
   \hangindent=1.8em\hangafter=1\makebox[1.8em][l]{\textbf{#1.}}\ignorespaces}
 \newcommand{\KitHeading}[3]{%
   \par\Needspace{6\baselineskip}\addvspace{7pt}%
   {\raggedright\interlinepenalty=10000
    \ifcase#1\or\fontsize{13}{17}\or\fontsize{11.5}{15}\or\fontsize{10.5}{14}\fi
-   \selectfont\bfseries\textsf{#2}\enspace #3\par}\nopagebreak}
+   \selectfont\sffamily\bfseries #2\enspace #3\par}\nopagebreak}
 \newenvironment{KitContents}{%
   \setlength{\columnsep}{7mm}\setlength{\multicolsep}{3pt}%
   \begin{multicols}{2}\raggedcolumns\setlength{\parskip}{0pt}%
